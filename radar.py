@@ -255,16 +255,29 @@ SITES = os.path.join(DATA, "sites.json")  # site -> son kontroller
 def site_check(url):
     """Canlı siteye bir istek atar: ayakta mı, kaç ms sürdü. Siteye bir şey yazmaz."""
     t0 = time.time()
+    body = b""
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "repo-radar (site durumu)"})
         with urllib.request.urlopen(req, timeout=20) as r:
-            r.read(2048)
+            body = r.read(4096)
             code = r.status
     except urllib.error.HTTPError as e:
         code = e.code
     except Exception as e:
         return {"ok": False, "code": None, "ms": None, "at": time.time(), "why": str(getattr(e, "reason", e))[:120]}
-    return {"ok": 200 <= code < 400, "code": code, "ms": round((time.time() - t0) * 1000), "at": time.time()}
+    out = {"ok": 200 <= code < 400, "code": code, "ms": round((time.time() - t0) * 1000), "at": time.time()}
+    # Sağlık adresi JSON dönerse: {"status": "ok", "aktif_kullanici": 7}
+    try: j = json.loads(body.decode("utf-8"))
+    except Exception: j = None
+    if isinstance(j, dict):
+        st = j.get("status")
+        if isinstance(st, str) and st.lower() not in ("ok", "healthy", "up"):
+            out.update(ok=False, why=f"status: {st[:40]}")
+        for k in ("aktif_kullanici", "active_users", "aktif", "online"):
+            v = j.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                out["active"] = int(v); break
+    return out
 
 
 def sites_live(urls):
@@ -274,11 +287,15 @@ def sites_live(urls):
         r = site_check(url)
         h = hist.get(url, [])
         prev = h[-1] if h else None
-        h = (h + [{k: r[k] for k in ("ok", "code", "ms", "at")}])[-288:]  # 5 dk'da bir, ~24 saat
+        h = (h + [{k: r.get(k) for k in ("ok", "code", "ms", "at", "active")}])[-288:]  # 5 dk'da bir, ~24 saat
         hist[url] = h
         if prev and prev["ok"] != r["ok"] and config().get("notify", True):
             toast("Repo Radar", f"{urllib.parse.urlsplit(url).netloc}: {'tekrar açıldı ✅' if r['ok'] else 'AÇILMIYOR ❌'}")
         down = [x for x in h if not x["ok"]]
+        act = [(x["active"], x["at"]) for x in h if isinstance(x.get("active"), int)]
+        if act:
+            top = max(act)
+            r["active_max"], r["active_max_at"] = top[0], top[1]
         out[url] = {**r, "uptime": round(100 * (len(h) - len(down)) / len(h), 1), "checks": len(h),
                     "last_down": down[-1]["at"] if down else None}
     save_json(SITES, hist)
