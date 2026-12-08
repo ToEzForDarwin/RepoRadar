@@ -252,12 +252,16 @@ def release_notes(repo, safe):
 SITES = os.path.join(DATA, "sites.json")  # site -> son kontroller
 
 
-def site_check(url):
+def site_check(url, key=""):
     """Canlı siteye bir istek atar: ayakta mı, kaç ms sürdü. Siteye bir şey yazmaz."""
     t0 = time.time()
     body = b""
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "repo-radar (site durumu)"})
+        hd = {"User-Agent": "repo-radar (site durumu)"}
+        if key:  # gizli sayılar için anahtar: iki yaygın biçimde gönderilir
+            hd["Authorization"] = "Bearer " + key
+            hd["X-Saglik-Anahtar"] = key
+        req = urllib.request.Request(url, headers=hd)
         with urllib.request.urlopen(req, timeout=20) as r:
             body = r.read(4096)
             code = r.status
@@ -280,11 +284,11 @@ def site_check(url):
     return out
 
 
-def sites_live(urls):
+def sites_live(urls, keys=None):
     hist = load_json(SITES, {})
     out = {}
     for url in urls:
-        r = site_check(url)
+        r = site_check(url, (keys or {}).get(url, ""))
         h = hist.get(url, [])
         prev = h[-1] if h else None
         h = (h + [{k: r.get(k) for k in ("ok", "code", "ms", "at", "active")}])[-288:]  # 5 dk'da bir, ~24 saat
@@ -321,8 +325,10 @@ def projects_live(force=False):
             for repo in pr.get("repos", []):
                 if repo not in data:
                     data[repo] = repo_live(repo, token)
-        sites = [p.get("site") for p in load_json(PROJECTS, {}).get("projects", []) if p.get("site")]
-        try: data["_sites"] = sites_live(sites) if sites else {}
+        pjs = [p for p in load_json(PROJECTS, {}).get("projects", []) if p.get("site")]
+        sites = [p["site"] for p in pjs]
+        keys = {p["site"]: p.get("site_key", "") for p in pjs}
+        try: data["_sites"] = sites_live(sites, keys) if sites else {}
         except Exception as e: err(f"Site durumu alınamadı: {e}"); data["_sites"] = {}
         # build sonucu değişince bildirim
         for repo, d in data.items():
@@ -802,7 +808,10 @@ class Handler(BaseHTTPRequestHandler):
             d["has_token"] = bool(get_token())
             d["version"] = local_version()
             d["update"] = newer_version()
-            d["projects"] = load_json(PROJECTS, {})
+            pj = load_json(PROJECTS, {})
+            for p in pj.get("projects", []):  # anahtar sayfaya gönderilmez
+                if p.pop("site_key", None): p["has_site_key"] = True
+            d["projects"] = pj
             d["errors"] = _errors
             return self.send(200, json.dumps(d, ensure_ascii=False), "application/json; charset=utf-8")
         if self.path.startswith("/api/projects"):
@@ -853,6 +862,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(400, json.dumps({"ok": False, "error": "Site adresi geçersiz."}, ensure_ascii=False), "application/json")
                 if site: pj["projects"][i]["site"] = site
                 else: pj["projects"][i].pop("site", None)
+            if "site_key" in body:
+                k = str(body["site_key"] or "").strip()[:200]
+                if k == "-": pj["projects"][i].pop("site_key", None)
+                elif k: pj["projects"][i]["site_key"] = k
+                _live["at"] = 0
                 _live["at"] = 0
             if body.get("type") in PTYPES: pj["projects"][i]["type"] = body["type"]
             for k in ("status", "next", "progress"):

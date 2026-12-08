@@ -298,7 +298,7 @@ function relNotes(d){
 }
 function siteBox(url){
   const b=el('div','site');const d=LIVE&&LIVE.live&&LIVE.live._sites&&LIVE.live._sites[url];
-  const h=el('div','lrow');const a=el('a',null,'🌐 '+url.replace(/^https?:\/\//,''));if(safe(url)){a.href=url;a.target='_blank';a.rel='noopener';}h.append(a,el('span','plbl','Canlı site'));b.append(h);
+  const h=el('div','lrow');const a=el('a',null,'🌐 '+url.replace(/^https?:\/\//,'').replace(/[?#].*$/,''));if(safe(url)){a.href=url;a.target='_blank';a.rel='noopener';}h.append(a,el('span','plbl','Canlı site'));b.append(h);
   if(!d){b.append(el('span','lk','Kontrol ediliyor...'));return b;}
   const big=el('div','big');big.append(el('span','dot '+(d.ok?'ok':'bad')),el('b',null,d.ok?'Açık':'Açılmıyor'),
     el('span','lk',(d.code?'HTTP '+d.code+(d.why?' · '+d.why:''):(d.why||'bağlantı yok'))+(d.ms!=null?' · '+d.ms+' ms':'')+' · '+agoT(d.at)+' kontrol edildi'));b.append(big);
@@ -366,8 +366,9 @@ function projCard(pr,idx){
     const nx=el('textarea');nx.value=pr.next||'';
     const ws=el('input');ws.placeholder='Canlı site adresi (boş bırakılabilir)';ws.value=pr.site||'';
     const ty=el('select');PTYPES.forEach(([v,n])=>ty.append(new Option(n,v,false,v===ptype(pr))));
+    const sk=el('input');sk.type='password';sk.autocomplete='off';sk.placeholder=pr.has_site_key?'Site anahtarı kayıtlı (değiştirmek için yaz, silmek için - yaz)':'Site anahtarı (gizli sayılar için, isteğe bağlı)';
     const sv=el('button',null,'Kaydet');sv.className='btn';const cn=el('button','linkbtn','vazgeç');
-    sv.onclick=async()=>{const r=await (await fetch('/api/project-edit',{method:'POST',headers:{'X-Radar':'1','Content-Type':'application/json'},body:JSON.stringify({index:idx,status:st.value,progress:pg.value,next:nx.value,site:ws.value,type:ty.value})})).json();
+    sv.onclick=async()=>{const r=await (await fetch('/api/project-edit',{method:'POST',headers:{'X-Radar':'1','Content-Type':'application/json'},body:JSON.stringify({index:idx,status:st.value,progress:pg.value,next:nx.value,site:ws.value,type:ty.value,site_key:sk.value})})).json();
       if(!r.ok){alertEl.textContent=r.error||'Olmadı';return;}editing=-1;LIVE=null;load();};
     const alertEl=el('span','lk err');
     cn.onclick=()=>{editing=-1;render();};
@@ -376,7 +377,7 @@ function projCard(pr,idx){
       const r=await (await fetch('/api/project-remove',{method:'POST',headers:{'X-Radar':'1','Content-Type':'application/json'},body:JSON.stringify({index:idx,name:pr.name})})).json();
       if(!r.ok){rm.textContent=r.error||'Olmadı';return;}editing=-1;load();};
     const r1=el('div','erow');r1.append(el('span','plbl','Durum'),st,el('span','plbl','İlerleme %'),pg,el('span','plbl','Tür'),ty);
-    f.append(r1,el('span','plbl','Sıradaki adım'),nx,el('span','plbl','Canlı site'),ws,alertEl,(()=>{const r=el('div','erow');r.append(sv,cn,rm);return r;})());c.append(f);
+    f.append(r1,el('span','plbl','Sıradaki adım'),nx,el('span','plbl','Canlı site'),ws,sk,alertEl,(()=>{const r=el('div','erow');r.append(sv,cn,rm);return r;})());c.append(f);
   } else {
     if(pr.next){c.append(el('span','plbl','Sıradaki adım'),el('div',null,pr.next));}
     const e=el('button','linkbtn','düzenle');e.onclick=()=>{editing=idx;render();};c.append(e);
