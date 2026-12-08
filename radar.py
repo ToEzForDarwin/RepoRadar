@@ -4,7 +4,7 @@ Sadece Python standart kütüphanesi kullanır. Kullanım:
   pythonw radar.py --no-open  -> Windows açılışında (pencere açmadan)
   python  radar.py --once     -> bir kez günceller ve çıkar
 """
-import json, os, sys, time, threading, subprocess, urllib.request, urllib.parse, urllib.error, webbrowser, shutil
+import json, os, sys, time, threading, subprocess, urllib.request, urllib.parse, urllib.error, webbrowser, shutil, re
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
@@ -205,11 +205,16 @@ def repo_live(repo, token):
     def safe(path):
         try: return gh_get(path, token) if token else None
         except Exception: return None
-    c = safe(f"/repos/{repo}/commits?per_page=1")
-    if c:
-        c = c[0]
-        out["commit"] = {"msg": (c["commit"]["message"] or "").split("\n")[0][:140], "date": c["commit"]["author"]["date"],
-                         "author": (c.get("author") or {}).get("login") or c["commit"]["author"]["name"], "url": c["html_url"]}
+    since = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    cs = safe(f"/repos/{repo}/commits?per_page=100&since={since}") or safe(f"/repos/{repo}/commits?per_page=5") or []
+    def cm(c):
+        return {"msg": (c["commit"]["message"] or "").split("\n")[0][:140], "date": c["commit"]["author"]["date"],
+                "author": (c.get("author") or {}).get("login") or c["commit"]["author"]["name"], "url": c["html_url"]}
+    if cs:
+        out["commit"] = cm(cs[0])
+        out["commits"] = [cm(c) for c in cs[:5]]
+        out["commits30"] = len([c for c in cs if c["commit"]["author"]["date"] >= since])
+    out["notes"] = release_notes(repo, safe)
     r = safe(f"/repos/{repo}/actions/runs?per_page=1")
     if r and r.get("workflow_runs"):
         w = r["workflow_runs"][0]
@@ -227,6 +232,68 @@ def repo_live(repo, token):
     return out
 
 
+def release_notes(repo, safe):
+    """Güncelleme notları: önce GitHub Releases, yoksa CHANGELOG.md'nin başı."""
+    rel = safe(f"/repos/{repo}/releases?per_page=3")
+    if rel:
+        return {"src": "releases", "items": [{"title": r.get("name") or r.get("tag_name") or "", "tag": r.get("tag_name") or "",
+                 "date": r.get("published_at") or r.get("created_at"), "url": r.get("html_url"),
+                 "body": (r.get("body") or "").strip()[:600]} for r in rel if not r.get("draft")]}
+    for name in ("CHANGELOG.md", "changelog.md", "GUNCELLEMELER.md"):
+        f = safe(f"/repos/{repo}/contents/{name}")
+        if isinstance(f, dict) and f.get("content"):
+            import base64
+            text = base64.b64decode(f["content"]).decode("utf-8", "replace")
+            lines = [l for l in text.splitlines() if l.strip()][:20]
+            return {"src": name, "url": f.get("html_url"), "text": "\n".join(lines)[:1500]}
+    return None
+
+
+SITES = os.path.join(DATA, "sites.json")  # site -> son kontroller
+
+
+def site_check(url):
+    """Canlı siteye bir istek atar: ayakta mı, kaç ms sürdü. Siteye bir şey yazmaz."""
+    t0 = time.time()
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "repo-radar (site durumu)"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            r.read(2048)
+            code = r.status
+    except urllib.error.HTTPError as e:
+        code = e.code
+    except Exception as e:
+        return {"ok": False, "code": None, "ms": None, "at": time.time(), "why": str(getattr(e, "reason", e))[:120]}
+    return {"ok": 200 <= code < 400, "code": code, "ms": round((time.time() - t0) * 1000), "at": time.time()}
+
+
+def sites_live(urls):
+    hist = load_json(SITES, {})
+    out = {}
+    for url in urls:
+        r = site_check(url)
+        h = hist.get(url, [])
+        prev = h[-1] if h else None
+        h = (h + [{k: r[k] for k in ("ok", "code", "ms", "at")}])[-288:]  # 5 dk'da bir, ~24 saat
+        hist[url] = h
+        if prev and prev["ok"] != r["ok"] and config().get("notify", True):
+            toast("Repo Radar", f"{urllib.parse.urlsplit(url).netloc}: {'tekrar açıldı ✅' if r['ok'] else 'AÇILMIYOR ❌'}")
+        down = [x for x in h if not x["ok"]]
+        out[url] = {**r, "uptime": round(100 * (len(h) - len(down)) / len(h), 1), "checks": len(h),
+                    "last_down": down[-1]["at"] if down else None}
+    save_json(SITES, hist)
+    return out
+
+
+def clean_site(v):
+    v = str(v or "").strip()[:300]
+    if not v: return ""
+    if not re.match(r"^https?://", v): v = "https://" + v
+    p = urllib.parse.urlsplit(v)
+    if p.scheme not in ("http", "https") or not p.netloc or " " in v: return None
+    return v
+
+
 def projects_live(force=False):
     with _live_lock:
         if not force and time.time() - _live["at"] < 90:
@@ -237,8 +304,12 @@ def projects_live(force=False):
             for repo in pr.get("repos", []):
                 if repo not in data:
                     data[repo] = repo_live(repo, token)
+        sites = [p.get("site") for p in load_json(PROJECTS, {}).get("projects", []) if p.get("site")]
+        try: data["_sites"] = sites_live(sites) if sites else {}
+        except Exception as e: err(f"Site durumu alınamadı: {e}"); data["_sites"] = {}
         # build sonucu değişince bildirim
         for repo, d in data.items():
+            if repo == "_sites": continue
             b = d.get("build")
             if not b or b.get("status") != "completed": continue
             prev = _live["prev_runs"].get(repo)
@@ -278,6 +349,8 @@ def project_add(body):
             return False, f"GitHub hatası {e.code}"
         except Exception:
             return False, "GitHub'a ulaşılamadı."
+    site = clean_site(body.get("site"))
+    if site is None: return False, "Site adresi geçersiz (örnek: https://celikkapi.com)."
     pj = load_json(PROJECTS, {"projects": []})
     pj.setdefault("projects", [])
     if repo and any(repo.lower() in (r.lower() for r in p.get("repos", [])) for p in pj["projects"]):
@@ -285,6 +358,7 @@ def project_add(body):
     pj["projects"].append({"name": name, "status": "Aktif", "progress": 0,
                            "summary": str(body.get("summary", "")).strip()[:500], "next": "",
                            "links": [], "threads": [], "repos": [repo] if repo else []})
+    if site: pj["projects"][-1]["site"] = site
     save_json(PROJECTS, pj)
     _live["at"] = 0
     return True, ""
@@ -752,6 +826,13 @@ class Handler(BaseHTTPRequestHandler):
             i = body.get("index")
             if not isinstance(i, int) or not 0 <= i < len(pj["projects"]):
                 return self.send(400, "{}", "application/json")
+            if "site" in body:
+                site = clean_site(body["site"])
+                if site is None:
+                    return self.send(400, json.dumps({"ok": False, "error": "Site adresi geçersiz."}, ensure_ascii=False), "application/json")
+                if site: pj["projects"][i]["site"] = site
+                else: pj["projects"][i].pop("site", None)
+                _live["at"] = 0
             for k in ("status", "next", "progress"):
                 if k in body:
                     v = body[k]
