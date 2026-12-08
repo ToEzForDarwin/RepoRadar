@@ -328,6 +328,9 @@ def project_watcher():
         time.sleep(300)
 
 
+PTYPES = ("web", "game", "app", "other")
+
+
 def project_add(body):
     import re
     name = str(body.get("name", "")).strip()[:120]
@@ -359,6 +362,7 @@ def project_add(body):
                            "summary": str(body.get("summary", "")).strip()[:500], "next": "",
                            "links": [], "threads": [], "repos": [repo] if repo else []})
     if site: pj["projects"][-1]["site"] = site
+    if body.get("type") in PTYPES: pj["projects"][-1]["type"] = body["type"]
     save_json(PROJECTS, pj)
     _live["at"] = 0
     return True, ""
@@ -833,6 +837,7 @@ class Handler(BaseHTTPRequestHandler):
                 if site: pj["projects"][i]["site"] = site
                 else: pj["projects"][i].pop("site", None)
                 _live["at"] = 0
+            if body.get("type") in PTYPES: pj["projects"][i]["type"] = body["type"]
             for k in ("status", "next", "progress"):
                 if k in body:
                     v = body[k]

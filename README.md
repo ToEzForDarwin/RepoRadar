@@ -18,6 +18,7 @@ Sağ alttaki bildirim alanında mavi bir radar simgesi çıkar. Tıklayınca pen
 
 ## Sekmeler
 - **Projelerim**: her projenin GitHub reposundan **canlı** durum (son commit, son build sonucu, açık issue/PR, milestone ilerlemesi). 2 dakikada bir yenilenir; build bitince bildirim gelir. Durum, ilerleme ve sıradaki adımı karttaki "düzenle" ile değiştirirsin. Yeni proje eklemek için listenin altındaki **+ Proje ekle** (ad, GitHub reposu, özet); kaldırmak için kartta "düzenle" > "projeyi kaldır".
+  - **Kategoriler**: projeler türüne göre gruplanır (🌐 Web sitesi, 🎮 Oyun, 📱 Uygulama, 📦 Diğer). Canlı sitesi olan grup en üstte. Gruplar ve kartlar başlığa tıklayınca açılıp kapanır; kapalı kartta tek satır özet (site açık mı, son değişiklik, build) görünür. Tür "düzenle"den değiştirilir. Açık/kapalı durumu hatırlanır.
   - **Canlı site**: projeye site adresi eklersen (eklerken ya da "düzenle" ile) 5 dakikada bir siteye bakılır: açık mı, kaç ms'de cevap verdi, son 24 saatte yüzde kaç açıktı, son kesinti ne zaman. Site kapanınca ve tekrar açılınca bildirim gelir. Siteye sadece normal bir ziyaretçi gibi bir istek atılır, hiçbir şey yazılmaz.
   - **Aktiflik ve son güncellemeler**: son değişikliğin ne zaman yapıldığı, son 30 günde kaç commit atıldığı ve son 5 commit mesajı.
   - **Güncelleme notları**: repoda GitHub Release varsa son 3 sürümün notları, yoksa `CHANGELOG.md` dosyasının başı.
