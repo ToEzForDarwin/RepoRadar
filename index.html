@@ -301,9 +301,11 @@ function siteBox(url){
   const h=el('div','lrow');const a=el('a',null,'🌐 '+url.replace(/^https?:\/\//,''));if(safe(url)){a.href=url;a.target='_blank';a.rel='noopener';}h.append(a,el('span','plbl','Canlı site'));b.append(h);
   if(!d){b.append(el('span','lk','Kontrol ediliyor...'));return b;}
   const big=el('div','big');big.append(el('span','dot '+(d.ok?'ok':'bad')),el('b',null,d.ok?'Açık':'Açılmıyor'),
-    el('span','lk',(d.code?'HTTP '+d.code:(d.why||'bağlantı yok'))+(d.ms!=null?' · '+d.ms+' ms':'')+' · '+agoT(d.at)+' kontrol edildi'));b.append(big);
+    el('span','lk',(d.code?'HTTP '+d.code+(d.why?' · '+d.why:''):(d.why||'bağlantı yok'))+(d.ms!=null?' · '+d.ms+' ms':'')+' · '+agoT(d.at)+' kontrol edildi'));b.append(big);
   const m=el('div','mini');[['Son 24 saat açık','%'+d.uptime],['Kontrol',d.checks],['Son kesinti',d.last_down?agoT(d.last_down):'yok']].forEach(([k,v])=>{const x=el('div');x.append(el('b',null,String(v)),document.createTextNode(k));m.append(x);});
-  b.append(m);return b;
+  b.append(m);
+  if(d.active!=null){const a=el('div','mini');[['Şu an aktif kişi',d.active],['Son 24 saatte en çok',d.active_max!=null?d.active_max:'—']].forEach(([k,v])=>{const x=el('div');x.append(el('b',null,String(v)),document.createTextNode(k));a.append(x);});a.style.gridTemplateColumns='repeat(2,1fr)';b.append(a);}
+  return b;
 }
 const NOTES={};
 async function loadNotes(repo,force){
@@ -345,7 +347,8 @@ function projCard(pr,idx){
   if(!open){
     const sm=el('div','psum');const L=LIVE&&LIVE.live;
     const sd=pr.site&&L&&L._sites&&L._sites[pr.site];
-    if(pr.site){const x=el('span');x.append(el('span','dot '+(sd?(sd.ok?'ok':'bad'):'')),document.createTextNode(' '+(sd?(sd.ok?'Site açık'+(sd.ms!=null?' · '+sd.ms+' ms':''):'Site açılmıyor'):'Site kontrol ediliyor')));sm.append(x);}
+    if(pr.site){const x=el('span');x.append(el('span','dot '+(sd?(sd.ok?'ok':'bad'):'')),document.createTextNode(' '+(sd?(sd.ok?'Site açık'+(sd.ms!=null?' · '+sd.ms+' ms':''):'Site açılmıyor'):'Site kontrol ediliyor')));sm.append(x);
+      if(sd&&sd.active!=null)sm.append(el('span',null,'👤 '+sd.active+' aktif'));}
     const rd=(pr.repos||[]).map(r=>L&&L[r]).find(d=>d&&d.commit);
     if(rd)sm.append(el('span',null,'Son değişiklik '+ago(rd.commit.date)));
     const bd=(pr.repos||[]).map(r=>L&&L[r]&&L[r].build).find(Boolean);
