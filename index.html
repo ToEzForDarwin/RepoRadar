@@ -304,6 +304,11 @@ function siteBox(url){
     el('span','lk',(d.code?'HTTP '+d.code+(d.why?' · '+d.why:''):(d.why||'bağlantı yok'))+(d.ms!=null?' · '+d.ms+' ms':'')+' · '+agoT(d.at)+' kontrol edildi'));b.append(big);
   const m=el('div','mini');[['Son 24 saat açık','%'+d.uptime],['Kontrol',d.checks],['Son kesinti',d.last_down?agoT(d.last_down):'yok']].forEach(([k,v])=>{const x=el('div');x.append(el('b',null,String(v)),document.createTextNode(k));m.append(x);});
   b.append(m);
+  if(d.server){const sv=d.server,a=el('div','mini');const lv=v=>v==null?'':v>=90?'bad':v>=80?'warn':'ok';
+    [['CPU',sv.cpu],['RAM',sv.ram],['Disk',sv.disk]].forEach(([k,v])=>{const x=el('div');const bb=el('b','chip '+lv(v),v==null?'—':'%'+Math.round(v));bb.style.background='none';x.append(bb,document.createTextNode('Sunucu '+k));a.append(x);});
+    b.append(a);
+    const ex=[sv.yuk!=null?'Yük '+sv.yuk:'',sv.acik_saat!=null?'Sunucu '+(sv.acik_saat>=48?Math.floor(sv.acik_saat/24)+' gündür':Math.round(sv.acik_saat)+' saattir')+' açık':''].filter(Boolean);
+    if(ex.length)b.append(el('span','lk',ex.join(' · ')));}
   if(d.active!=null){const a=el('div','mini');[['Şu an aktif kişi',d.active],['Son 24 saatte en çok',d.active_max!=null?d.active_max:'—']].forEach(([k,v])=>{const x=el('div');x.append(el('b',null,String(v)),document.createTextNode(k));a.append(x);});a.style.gridTemplateColumns='repeat(2,1fr)';b.append(a);}
   return b;
 }
@@ -348,7 +353,8 @@ function projCard(pr,idx){
     const sm=el('div','psum');const L=LIVE&&LIVE.live;
     const sd=pr.site&&L&&L._sites&&L._sites[pr.site];
     if(pr.site){const x=el('span');x.append(el('span','dot '+(sd?(sd.ok?'ok':'bad'):'')),document.createTextNode(' '+(sd?(sd.ok?'Site açık'+(sd.ms!=null?' · '+sd.ms+' ms':''):'Site açılmıyor'):'Site kontrol ediliyor')));sm.append(x);
-      if(sd&&sd.active!=null)sm.append(el('span',null,'👤 '+sd.active+' aktif'));}
+      if(sd&&sd.active!=null)sm.append(el('span',null,'👤 '+sd.active+' aktif'));
+      if(sd&&sd.server&&sd.server.disk!=null&&sd.server.disk>=80)sm.append(el('span','chip '+(sd.server.disk>=90?'bad':'warn'),'Disk %'+Math.round(sd.server.disk)));}
     const rd=(pr.repos||[]).map(r=>L&&L[r]).find(d=>d&&d.commit);
     if(rd)sm.append(el('span',null,'Son değişiklik '+ago(rd.commit.date)));
     const bd=(pr.repos||[]).map(r=>L&&L[r]&&L[r].build).find(Boolean);

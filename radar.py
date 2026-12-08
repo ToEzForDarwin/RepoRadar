@@ -281,7 +281,14 @@ def site_check(url, key=""):
             v = j.get(k)
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 out["active"] = int(v); break
+        sv = j.get("sunucu") or j.get("server")
+        if isinstance(sv, dict):
+            num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+            out["server"] = {k: num(sv.get(k)) for k in ("cpu", "ram", "disk", "yuk", "acik_saat")}
     return out
+
+
+_site_warn = {}
 
 
 def sites_live(urls, keys=None):
@@ -293,6 +300,13 @@ def sites_live(urls, keys=None):
         prev = h[-1] if h else None
         h = (h + [{k: r.get(k) for k in ("ok", "code", "ms", "at", "active")}])[-288:]  # 5 dk'da bir, ~24 saat
         hist[url] = h
+        warn = _site_warn.setdefault(url, set())
+        for k, lim in (("disk", 90), ("ram", 95), ("cpu", 95)):
+            v = (r.get("server") or {}).get(k)
+            if v is None: continue
+            if v >= lim and k not in warn and config().get("notify", True):
+                toast("Repo Radar", f"Sunucu {k.upper()} %{round(v)} dolu ({urllib.parse.urlsplit(url).netloc})"); warn.add(k)
+            elif v < lim - 5: warn.discard(k)
         if prev and prev["ok"] != r["ok"] and config().get("notify", True):
             toast("Repo Radar", f"{urllib.parse.urlsplit(url).netloc}: {'tekrar açıldı ✅' if r['ok'] else 'AÇILMIYOR ❌'}")
         down = [x for x in h if not x["ok"]]
